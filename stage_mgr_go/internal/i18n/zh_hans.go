@@ -84,8 +84,10 @@ var zhHans = Strings{
 	HideInactiveDesc:    "只有当前应用留在桌面上，其他应用收进侧边栏。关闭后侧边栏只列出它们。",
 	AutoHideSidebar:     "全屏和例外应用时自动隐藏侧边栏",
 	AutoHideSidebarDesc: "浮动侧边栏在全屏游戏或视频所在的显示器上，或在例外列表中的应用所在的显示器上会自动隐藏，不会遮住应用或抢走鼠标点击。该应用不再位于前台时侧边栏会恢复。",
-	ClickDesktop:        "点击桌面清空舞台",
-	ClickDesktopDesc:    "点击壁纸时，把舞台上的应用都收进侧边栏。",
+	ClickDesktop:            "点击桌面清空舞台",
+	ClickDesktopDesc:        "点击壁纸时，把舞台上的应用都收进侧边栏。",
+	ClickDesktopRestore:     "再点桌面恢复上一个舞台",
+	ClickDesktopRestoreDesc: "点击壁纸清空舞台后，再次点击壁纸空白处会把刚才收起的舞台恢复回来；点击或拖动桌面图标不会触发恢复。",
 
 	MinimizeToStrip:     "最小化时收进侧边栏",
 	MinimizeToStripDesc: "最小化舞台上的窗口时，把舞台上的应用收进侧边栏，并换回上一个舞台。关闭时窗口照常最小化到任务栏，舞台上没有别的窗口了才换回上一个舞台。",
@@ -161,7 +163,8 @@ var zhHans = Strings{
 
 	Troubleshooting:       "故障排除",
 	Identify:              "识别",
-	ClickDesktopNeedsHide: "需先开启「隐藏舞台之外的窗口」。",
+	ClickDesktopNeedsHide:         "需先开启「隐藏舞台之外的窗口」。",
+	ClickDesktopRestoreNeedsClear: "需先开启「点击桌面清空舞台」。",
 	CompanionsEmpty:       "还没有例外应用。",
 	AddCompanion:          "添加应用",
 	Browse:                "浏览…",

@@ -371,6 +371,9 @@ type switchRequest struct {
 	// picked is set for a switch asked for by a click on a card (pick):
 	// once it commits, a click on that card takes the user back (backTo).
 	picked bool
+	// desktopClear is set for a switch that clears a display's stage because
+	// the wallpaper was clicked (events.go).
+	desktopClear bool
 }
 
 // inherit takes the homes of from, a request this one takes over from,
@@ -404,6 +407,10 @@ func (r *switchRequest) commit(now time.Time) {
 	r.d.pickedAt, r.d.picked = time.Time{}, nil
 	if r.picked {
 		r.d.pickedAt, r.d.picked = now, r.d.model.Stage()
+	}
+	r.d.desktopCleared, r.d.desktopClearedAt = false, time.Time{}
+	if r.desktopClear && r.d.model.Empty() {
+		r.d.desktopCleared, r.d.desktopClearedAt = true, now
 	}
 }
 

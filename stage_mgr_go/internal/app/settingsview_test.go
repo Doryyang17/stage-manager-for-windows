@@ -111,6 +111,51 @@ func TestSettingsChildTip(t *testing.T) {
 	}
 }
 
+func TestSettingsClickDesktopRestoreFollowsParents(t *testing.T) {
+	sw, tt := settingsTester(t, 2)
+	tr := sw.a.tr()
+	restoreSwitch := func() ui.AccessInfo {
+		info, ok := tt.AccessByRole(ui.RoleSwitch, tr.ClickDesktopRestore)
+		if !ok {
+			t.Fatalf("no switch %q", tr.ClickDesktopRestore)
+		}
+		return info
+	}
+	if restoreSwitch().Disabled {
+		t.Fatal("restore switch should be enabled when HideInactive and ClickDesktopClears are on")
+	}
+	if sw.a.settings.ClickDesktopRestores {
+		t.Fatal("ClickDesktopRestores should be off by default")
+	}
+	if err := tt.Click(tr.ClickDesktopRestore); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !sw.a.settings.ClickDesktopRestores {
+		t.Fatal("clicking switch did not turn ClickDesktopRestores on")
+	}
+	// Turning off ClickDesktopClears disables the restore switch without remaking the pane.
+	n := made(tt, func() {
+		if err := tt.Click(tr.ClickDesktop); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if !restoreSwitch().Disabled {
+		t.Fatal("restore switch stayed enabled with ClickDesktopClears off")
+	}
+	if n > 20 {
+		t.Fatalf("turning ClickDesktopClears made %d elements: pane was remade", n)
+	}
+	// Turning off HideInactive keeps it disabled too.
+	if err := tt.Click(tr.HideInactive); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !restoreSwitch().Disabled {
+		t.Fatal("restore switch stayed enabled with HideInactive off")
+	}
+}
+
 // The strip's ghost rows are disabled until the stage's own card is shown,
 // and follow its switch, clicked, without the pane made anew.
 func TestSettingsChildSliders(t *testing.T) {

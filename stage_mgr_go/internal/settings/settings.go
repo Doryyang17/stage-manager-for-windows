@@ -123,6 +123,10 @@ type Settings struct {
 	// ClickDesktopClears sends the stage to the strip when the wallpaper
 	// is clicked.
 	ClickDesktopClears bool `json:"clickDesktopClears"`
+	// ClickDesktopRestores brings back the stage cleared by clicking the
+	// wallpaper when an empty spot on the wallpaper is clicked again. Off by
+	// default, so clicking the wallpaper only clears unless opted into.
+	ClickDesktopRestores bool `json:"clickDesktopRestores"`
 	// MinimizeToStrip sends the set on the stage to the strip when one of
 	// its windows is minimized, and brings back the stage before it. Off, the
 	// window goes to the taskbar as in Windows, and the stage before comes

@@ -404,3 +404,22 @@ func TestNoKeepTogetherStaysEmpty(t *testing.T) {
 		t.Fatalf("cleared list loaded as %q", got.KeepTogether)
 	}
 }
+
+func TestClickDesktopRestores(t *testing.T) {
+	st := NewStore(t.TempDir())
+	// Older settings without clickDesktopRestores keep it off by default.
+	if err := os.WriteFile(st.Path, []byte(`{"clickDesktopClears": true}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if st.Load().ClickDesktopRestores {
+		t.Fatal("settings without clickDesktopRestores loaded it on")
+	}
+	s := Default()
+	s.ClickDesktopRestores = true
+	if err := st.Save(s); err != nil {
+		t.Fatal(err)
+	}
+	if !st.Load().ClickDesktopRestores {
+		t.Fatal("clickDesktopRestores turned on loaded off")
+	}
+}

@@ -160,6 +160,13 @@ type display struct {
 	// card, now the stage's, brings back the stage before (backTo).
 	pickedAt time.Time
 	picked   []string
+	// desktopCleared is set while the stage is empty because clicking the
+	// wallpaper cleared it, so another click on empty wallpaper can restore
+	// the previous stage (settings.ClickDesktopRestores). desktopClearedAt
+	// marks when that clear committed so releasing the clearing click cannot
+	// trigger a restore.
+	desktopCleared   bool
+	desktopClearedAt time.Time
 }
 
 // App is Stage Manager.
@@ -223,8 +230,9 @@ type App struct {
 	// thread of its own: a copy, replaced whole, never changed.
 	calmShared atomic.Pointer[map[winapi.HWND]bool]
 	// unhookMinButton gives the minimize button back to Windows (events.go).
-	unhookMinButton  func()
-	unhookWinDesktop func()
+	unhookMinButton    func()
+	unhookWinDesktop   func()
+	unhookDesktopClick func()
 	// unhookWinTab gives Win+Tab back to Task View, while the overview
 	// has it (events.go).
 	unhookWinTab func()
@@ -575,6 +583,7 @@ func (a *App) release(d *display) {
 	a.park.Unpark(hs...)
 	d.model.Init("", time.Now())
 	d.sets, d.onStage = nil, nil
+	d.desktopCleared, d.desktopClearedAt = false, time.Time{}
 }
 
 // rescueOffscreen brings the windows the displays hardly show back onto the
@@ -1062,6 +1071,11 @@ func (a *App) applySettings(s settings.Settings) {
 	}
 	if old.HideInactive && !s.HideInactive {
 		a.park.RestoreAll()
+	}
+	if !s.HideInactive || !s.ClickDesktopClears || !s.ClickDesktopRestores {
+		for _, d := range a.displays {
+			d.desktopCleared, d.desktopClearedAt = false, time.Time{}
+		}
 	}
 	if old.Quality != s.Quality || old.LightFlights != s.LightFlights {
 		a.media.apply(s)

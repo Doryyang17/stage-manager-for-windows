@@ -85,8 +85,10 @@ var zhHant = Strings{
 	HideInactiveDesc:    "只有目前的應用程式留在桌面上，其他應用程式收進側邊欄。關閉後側邊欄只列出它們。",
 	AutoHideSidebar:     "全螢幕和例外應用程式時自動隱藏側邊欄",
 	AutoHideSidebarDesc: "浮動側邊欄在全螢幕遊戲或影片所在的顯示器上，或在例外清單中的應用程式所在的顯示器上會自動隱藏，不會遮住應用程式或搶走滑鼠點擊。該應用程式不再位於前景時側邊欄會恢復。",
-	ClickDesktop:        "按一下桌面清空舞台",
-	ClickDesktopDesc:    "按一下桌布時，把舞台上的應用程式都收進側邊欄。",
+	ClickDesktop:            "按一下桌面清空舞台",
+	ClickDesktopDesc:        "按一下桌布時，把舞台上的應用程式都收進側邊欄。",
+	ClickDesktopRestore:     "再按一下桌面恢復上一個舞台",
+	ClickDesktopRestoreDesc: "按一下桌布清空舞台後，再次按一下桌布空白處會把剛才收起的舞台恢復回來；按一下或拖曳桌面圖示不會觸發恢復。",
 
 	MinimizeToStrip:     "最小化時收進側邊欄",
 	MinimizeToStripDesc: "最小化舞台上的視窗時，把舞台上的應用程式收進側邊欄，並換回上一個舞台。關閉時視窗照常最小化到工作列，舞台上沒有其他視窗了才換回上一個舞台。",
@@ -162,7 +164,8 @@ var zhHant = Strings{
 
 	Troubleshooting:       "疑難排解",
 	Identify:              "識別",
-	ClickDesktopNeedsHide: "需先開啟「隱藏舞台以外的視窗」。",
+	ClickDesktopNeedsHide:         "需先開啟「隱藏舞台以外的視窗」。",
+	ClickDesktopRestoreNeedsClear: "需先開啟「按一下桌面清空舞台」。",
 	CompanionsEmpty:       "尚未加入例外應用程式。",
 	AddCompanion:          "加入應用程式",
 	Browse:                "瀏覽…",

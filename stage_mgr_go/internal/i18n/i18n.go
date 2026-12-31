@@ -163,7 +163,8 @@ type Strings struct {
 
 	HideInactive, HideInactiveDesc                        string
 	AutoHideSidebar, AutoHideSidebarDesc                  string
-	ClickDesktop, ClickDesktopDesc, ClickDesktopNeedsHide string
+	ClickDesktop, ClickDesktopDesc, ClickDesktopNeedsHide                      string
+	ClickDesktopRestore, ClickDesktopRestoreDesc, ClickDesktopRestoreNeedsClear string
 	// MinimizeToStrip names what minimizing a window on the stage does,
 	// which MinimizeToStripDesc explains.
 	MinimizeToStrip, MinimizeToStripDesc             string

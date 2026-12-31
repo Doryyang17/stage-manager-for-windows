@@ -40,6 +40,7 @@ func (a *App) hookEvents() {
 // sync* functions of the hooks (TestHooksSyncTogether).
 func (a *App) syncHooks() {
 	a.syncWinDesktop()
+	a.syncDesktopClick()
 	a.syncMinButton()
 	a.syncWinTab()
 	a.syncExceptionKey()
@@ -69,6 +70,34 @@ func (a *App) syncWinDesktop() {
 	} else {
 		a.unhookWinDesktop = unhook
 	}
+}
+
+// wantsDesktopClick reports whether the low-level mouse observer watches
+// completed clicks on the desktop: once the wallpaper is already in front,
+// another click on it fires no foreground event.
+func (a *App) wantsDesktopClick() bool {
+	return a.settings.HideInactive && a.settings.ClickDesktopClears && a.settings.ClickDesktopRestores &&
+		!a.quitting && slices.ContainsFunc(a.displays, a.managed)
+}
+
+func (a *App) syncDesktopClick() {
+	want := a.wantsDesktopClick()
+	if want == (a.unhookDesktopClick != nil) {
+		return
+	}
+	if !want {
+		a.unhookDesktopClick()
+		a.unhookDesktopClick = nil
+		return
+	}
+	unhook, err := winapi.HookDesktopClick(func(pt winapi.Point, downAt time.Time) {
+		post(func() { a.onDesktopMouseUp(pt, downAt) })
+	})
+	if err != nil {
+		log.Println("stagebar: watching desktop clicks:", err)
+		return
+	}
+	a.unhookDesktopClick = unhook
 }
 
 // stagesToClear includes a stage still in flight, but never an already
@@ -676,7 +705,7 @@ func (a *App) onForeground(h winapi.HWND) {
 		d := a.desktopClick()
 		debugf("desktop clicked, clears %v", d != nil)
 		if d != nil {
-			a.switchStage(d, nil, 0, false, false)
+			a.clearDesktop(d)
 		}
 		return
 	}
@@ -710,6 +739,81 @@ func (a *App) desktopClick() *display {
 		return nil
 	}
 	return d
+}
+
+// clearDesktop clears a display's stage in response to a wallpaper click,
+// marking the switch so a second click on empty wallpaper can restore it.
+func (a *App) clearDesktop(d *display) {
+	a.start(&switchRequest{d: d, next: nil, desktopClear: true})
+}
+
+// desktopAction decides what a completed click on empty wallpaper on display
+// d should do while ClickDesktopRestores is enabled: clear its stage,
+// restore the stage cleared by an earlier wallpaper click, or do nothing.
+// It rejects clicks whose button press began before the clear committed, so
+// releasing the clearing click never immediately undoes it.
+func (a *App) desktopAction(d *display, downAt time.Time) (clear bool, restore []string) {
+	if !a.ready || a.quitting || a.busy() || a.drag != nil || a.cardDrag != nil || len(a.minimizing) > 0 {
+		return false, nil
+	}
+	if !a.settings.HideInactive || !a.settings.ClickDesktopClears || !a.settings.ClickDesktopRestores {
+		return false, nil
+	}
+	if d == nil || !a.managed(d) {
+		return false, nil
+	}
+	if !d.model.Empty() {
+		return true, nil
+	}
+	if !d.desktopCleared || !downAt.After(d.desktopClearedAt) {
+		return false, nil
+	}
+	prev := d.model.Previous()
+	if len(prev) == 0 {
+		return false, nil
+	}
+	return false, prev
+}
+
+// onDesktopMouseUp handles a completed non-drag left click observed on the
+// desktop. Icon hit-testing runs in a goroutine via MSAA so neither the
+// mouse hook thread nor the main UI thread blocks on cross-process COM.
+func (a *App) onDesktopMouseUp(pt winapi.Point, downAt time.Time) {
+	if !a.ready || a.quitting || a.busy() || !a.settings.HideInactive || !a.settings.ClickDesktopClears || !a.settings.ClickDesktopRestores {
+		return
+	}
+	d := a.displayByHandle(winapi.MonitorFromPoint(pt))
+	if d == nil || !a.managed(d) {
+		return
+	}
+	if d.strip != nil && d.strip.visible && d.strip.rect.Contains(pt) && d.strip.over(pt) {
+		return
+	}
+	clear, restore := a.desktopAction(d, downAt)
+	if !clear && len(restore) == 0 {
+		return
+	}
+	go func() {
+		if !winapi.IsDesktopBackground(pt) {
+			return
+		}
+		post(func() { a.applyDesktopClick(d, downAt) })
+	}()
+}
+
+func (a *App) applyDesktopClick(d *display, downAt time.Time) {
+	if !a.live(d) {
+		return
+	}
+	clear, restore := a.desktopAction(d, downAt)
+	switch {
+	case clear:
+		debugf("desktop background clicked on %s: clearing stage", d.mon.Device)
+		a.clearDesktop(d)
+	case len(restore) > 0:
+		debugf("desktop background clicked on %s: restoring %v", d.mon.Device, restore)
+		a.switchStage(d, restore, 0, true, false)
+	}
 }
 
 func (a *App) settleForeground() {

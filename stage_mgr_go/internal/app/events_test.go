@@ -157,3 +157,86 @@ func TestExceptionKeyOnlyTakenWithAManagedDisplay(t *testing.T) {
 		t.Error("still taken after quitting")
 	}
 }
+
+func TestDesktopClickHookOnlyTakenWhenOptedIn(t *testing.T) {
+	a := &App{
+		settings: settings.Default(),
+		displays: []*display{{mon: winapi.Monitor{Device: "one"}}},
+	}
+	if a.wantsDesktopClick() {
+		t.Fatal("hook taken while clickDesktopRestores is off")
+	}
+	a.settings.ClickDesktopRestores = true
+	if !a.wantsDesktopClick() {
+		t.Fatal("hook not taken when hide, clear and restore are all on")
+	}
+	a.settings.ClickDesktopClears = false
+	if a.wantsDesktopClick() {
+		t.Fatal("hook taken while clickDesktopClears is off")
+	}
+	a.settings.ClickDesktopClears = true
+	a.settings.HideInactive = false
+	if a.wantsDesktopClick() {
+		t.Fatal("hook taken while hideInactive is off")
+	}
+	a.settings.HideInactive = true
+	a.settings.Displays = map[string]bool{"one": false}
+	if a.wantsDesktopClick() {
+		t.Fatal("hook taken with no managed display")
+	}
+	a.settings.Displays, a.quitting = nil, true
+	if a.wantsDesktopClick() {
+		t.Fatal("hook still taken after quitting")
+	}
+}
+
+func TestDesktopClickClearsAndRestoresOnSecondClick(t *testing.T) {
+	t0 := time.Now()
+	var m stage.Display
+	m.Init("editor", t0)
+	d := &display{mon: winapi.Monitor{Device: "one"}, model: m}
+	a := &App{
+		ready:    true,
+		settings: settings.Default(),
+		displays: []*display{d},
+	}
+	a.settings.ClickDesktopRestores = true
+
+	// Non-empty stage: a click on empty wallpaper clears it.
+	clear, restore := a.desktopAction(d, t0.Add(time.Second))
+	if !clear || len(restore) != 0 {
+		t.Fatalf("non-empty stage: clear=%v restore=%v, want clear=true", clear, restore)
+	}
+
+	// Commit a desktop clear at t1: releasing the same click (downAt < t1) must
+	// not immediately restore.
+	t1 := t0.Add(2 * time.Second)
+	(&switchRequest{d: d, next: nil, desktopClear: true}).commit(t1)
+	if !d.desktopCleared || !d.model.Empty() {
+		t.Fatalf("after clear commit: desktopCleared=%v empty=%v", d.desktopCleared, d.model.Empty())
+	}
+	clear, restore = a.desktopAction(d, t1.Add(-10*time.Millisecond))
+	if clear || len(restore) != 0 {
+		t.Fatalf("clearing click release acted: clear=%v restore=%v", clear, restore)
+	}
+
+	// A subsequent click on empty wallpaper restores the previous stage.
+	clear, restore = a.desktopAction(d, t1.Add(100*time.Millisecond))
+	if clear || !slices.Equal(restore, []string{"editor"}) {
+		t.Fatalf("second click: clear=%v restore=%v, want [editor]", clear, restore)
+	}
+
+	// Once restored (or switched any other way), desktopCleared resets.
+	t2 := t1.Add(200 * time.Millisecond)
+	(&switchRequest{d: d, next: restore}).commit(t2)
+	if d.desktopCleared {
+		t.Fatal("desktopCleared stayed set after restore commit")
+	}
+
+	// A clear from Win+D (desktopClear=false) must not mark desktopCleared.
+	(&switchRequest{d: d, next: nil}).commit(t2.Add(time.Second))
+	clear, restore = a.desktopAction(d, t2.Add(2*time.Second))
+	if clear || len(restore) != 0 {
+		t.Fatalf("non-desktop clear restored: clear=%v restore=%v", clear, restore)
+	}
+}

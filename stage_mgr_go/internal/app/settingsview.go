@@ -306,14 +306,14 @@ type form struct {
 	// vibrant, if set, follows whether the window shows its material,
 	// through which the cards show as frosted white rather than card.
 	vibrant ui.Reader[bool]
-	// needs is the switch a row only applies while it is on, as child
-	// hands the form to its control: off while it is off.
-	needs *ui.Signal[bool]
+	// needs is the prerequisite a row only applies while it holds, as child
+	// and childWhen hand the form to its control: off while it does not.
+	needs func() bool
 }
 
-// off reports whether the row does not apply, the switch it needs off,
-// and follows that switch in a binding.
-func (f form) off() bool { return f.needs != nil && !f.needs.Get() }
+// off reports whether the row does not apply, its prerequisite unmet,
+// and follows any signals needs reads in a binding.
+func (f form) off() bool { return f.needs != nil && !f.needs() }
 
 // option is a line of a row's tip that explains one of its choices, set
 // apart so that a row of several reads at a glance; on, if set, reports
@@ -378,9 +378,10 @@ func (f form) row(title, desc string, control func(), opts ...option) {
 // then its points, each a label and what it means. unmet takes the lead's
 // place while the row is off (form.off), to say why it does nothing then.
 type tip struct {
-	lead   string
-	points []option
-	unmet  string
+	lead    string
+	points  []option
+	unmet   string
+	unmetFn func() string
 }
 
 // explain is the tip of a row of desc and opts, or nil without either.
@@ -391,21 +392,32 @@ func explain(desc string, opts []option) *tip {
 	return &tip{lead: desc, points: opts}
 }
 
+// childWhen is child for a row whose applicability depends on a predicate
+// (such as more than one switch) and whose unmet explanation may vary.
+func (f form) childWhen(need func() bool, title, desc string, unmet func() string, control func(form)) {
+	f.needs = need
+	tp := explain(desc, nil)
+	if unmet != nil {
+		if tp == nil {
+			tp = &tip{}
+		}
+		tp.unmetFn = unmet
+	}
+	f.rowAt(title, "", tp, func() { control(f) })
+}
+
 // child is a row of a setting that only applies while the switch setting
 // *parent above it is on, dimmed while it is off, and its control is handed
 // the form, disabled then; they follow the switch as it turns. unmet, if
 // any, says in the tip why the row does nothing while it is off. It keeps
 // the left edge every row's text shares rather than indent under it.
 func (f form) child(parent *bool, title, desc, unmet string, control func(form)) {
-	f.needs = f.sw.flag(parent)
-	tp := explain(desc, nil)
+	sig := f.sw.flag(parent)
+	var unmetFn func() string
 	if unmet != "" {
-		if tp == nil {
-			tp = &tip{}
-		}
-		tp.unmet = unmet
+		unmetFn = func() string { return unmet }
 	}
-	f.rowAt(title, "", tp, func() { control(f) })
+	f.childWhen(sig.Get, title, desc, unmetFn, control)
 }
 
 // rowH is the height of every row, which lines them all up whether their
@@ -464,10 +476,17 @@ func (f form) title(title string, bold bool, tp *tip) {
 			return style.Palette.TextMuted
 		}))
 	})
-	// The lead follows the switch the row needs, as unmet takes its place.
+	// The lead follows the prerequisite the row needs, as unmet takes its place.
 	lead := func() string {
-		if tp.unmet != "" && f.off() {
-			return tp.unmet
+		if f.off() {
+			if tp.unmetFn != nil {
+				if s := tp.unmetFn(); s != "" {
+					return s
+				}
+			}
+			if tp.unmet != "" {
+				return tp.unmet
+			}
 		}
 		return tp.lead
 	}
@@ -483,7 +502,7 @@ func (f form) title(title string, bold bool, tp *tip) {
 			style.Shadow(style.BoxShadow{Y: 4, Blur: 16, Color: style.RGBA(0, 0, 0, 0.18)}),
 			style.TextColor(style.Palette.Text), style.FontSize(12))
 		ui.Column().Style(style.Gap(8)).Children(func() {
-			if tp.lead != "" || tp.unmet != "" {
+			if tp.lead != "" || tp.unmet != "" || tp.unmetFn != nil {
 				ui.Text(lead)
 			}
 			if len(tp.points) == 0 {
@@ -862,7 +881,7 @@ func (sw *settingsWindow) stripPane(f form, tr *i18n.Strings) {
 			option{tr.Floating, tr.FloatingDesc, func() bool { return mode.Get() == 1 }})
 		// A fixed strip never hides: the row is dim then.
 		floating := f
-		floating.needs = mirrorOf(sw, "floating", func() bool { return sw.s.Mode == settings.Floating })
+		floating.needs = mirrorOf(sw, "floating", func() bool { return sw.s.Mode == settings.Floating }).Get
 		floating.row(tr.AutoHideSidebar, tr.AutoHideSidebarDesc, func() {
 			floating.toggle(&sw.s.AutoHideSidebar, tr.AutoHideSidebar)
 		})
@@ -1080,6 +1099,23 @@ func (sw *settingsWindow) stagePane(f form, tr *i18n.Strings) {
 		f.child(&sw.s.HideInactive, tr.ClickDesktop, tr.ClickDesktopDesc, tr.ClickDesktopNeedsHide, func(f form) {
 			f.toggle(&sw.s.ClickDesktopClears, tr.ClickDesktop)
 		})
+		hide, clearDesktop := f.sw.flag(&sw.s.HideInactive), f.sw.flag(&sw.s.ClickDesktopClears)
+		f.childWhen(
+			func() bool { h, cl := hide.Get(), clearDesktop.Get(); return h && cl },
+			tr.ClickDesktopRestore,
+			tr.ClickDesktopRestoreDesc,
+			func() string {
+				h, cl := hide.Get(), clearDesktop.Get()
+				if !h {
+					return tr.ClickDesktopNeedsHide
+				}
+				if !cl {
+					return tr.ClickDesktopRestoreNeedsClear
+				}
+				return ""
+			},
+			func(f form) { f.toggle(&sw.s.ClickDesktopRestores, tr.ClickDesktopRestore) },
+		)
 		f.child(&sw.s.HideInactive, tr.MinimizeToStrip, tr.MinimizeToStripDesc, tr.ClickDesktopNeedsHide, func(f form) {
 			f.toggle(&sw.s.MinimizeToStrip, tr.MinimizeToStrip)
 		})
