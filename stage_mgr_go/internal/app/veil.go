@@ -136,7 +136,7 @@ func stripVeilAvoid(d *display, tilt int, willShow bool) (winapi.Rect, bool) {
 	pw := max(w-stripPadLeft-stripPadRight, 40)
 	ph := min(pw*0.66, maxCardHeight)
 	rest, _ := cardTilts(tilt)
-	rx, _ := turnedCard(pw, ph, rest, cardPerspective)
+	rx, _ := turnedCard(pw, ph, rest, sight(d.mon.Monitor, s.scale))
 	// Keep clear of resting, lifted and sliding cards plus their drop shadow,
 	// while leaving the gap beside an adjacent stage window veiled.
 	reach := min(int32(math.Ceil(float64(stripPadLeft+rx*cardHoverLift+8)*s.scale)), s.rect.W())

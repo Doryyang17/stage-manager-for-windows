@@ -167,7 +167,8 @@ func TestPunchVeilAvoidsStrip(t *testing.T) {
 // TestStripVeilAvoid: reports the strip's card column on left or right edges
 // whenever the strip is visible or about to slide in for a departing switch.
 func TestStripVeilAvoid(t *testing.T) {
-	left := &display{strip: &strip{rect: winapi.Rect{Left: 0, Top: 0, Right: 200, Bottom: 1080}, scale: 1}}
+	mon := winapi.Monitor{Monitor: winapi.Rect{Right: 1920, Bottom: 1080}}
+	left := &display{mon: mon, strip: &strip{rect: winapi.Rect{Left: 0, Top: 0, Right: 200, Bottom: 1080}, scale: 1}}
 	if r, _ := stripVeilAvoid(left, 6, false); !r.Empty() {
 		t.Fatalf("hidden strip with willShow=false returned %v", r)
 	}
@@ -175,7 +176,7 @@ func TestStripVeilAvoid(t *testing.T) {
 	if right || r.Left != 0 || r.Right <= 160 || r.Right >= 200 {
 		t.Fatalf("left strip avoid = %v right=%v, want [0..161..199]", r, right)
 	}
-	rightDisp := &display{strip: &strip{rect: winapi.Rect{Left: 1720, Top: 0, Right: 1920, Bottom: 1080}, scale: 1, visible: true, placed: true}}
+	rightDisp := &display{mon: mon, strip: &strip{rect: winapi.Rect{Left: 1720, Top: 0, Right: 1920, Bottom: 1080}, scale: 1, visible: true, placed: true}}
 	r, right = stripVeilAvoid(rightDisp, 6, false)
 	if !right || r.Right != 1920 || r.Left <= 1720 || r.Left >= 1760 {
 		t.Fatalf("right strip avoid = %v right=%v, want [1721..1759..1920]", r, right)

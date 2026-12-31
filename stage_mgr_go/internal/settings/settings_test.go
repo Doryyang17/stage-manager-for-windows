@@ -423,3 +423,25 @@ func TestClickDesktopRestores(t *testing.T) {
 		t.Fatal("clickDesktopRestores turned on loaded off")
 	}
 }
+
+// Settings from before the shortcut for exceptions was one have the default,
+// and one removed stays so.
+func TestExceptionKey(t *testing.T) {
+	st := NewStore(t.TempDir())
+	if err := os.WriteFile(st.Path, []byte(`{"mode":"fixed"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := st.Load()
+	if s.ExceptionKey != DefaultExceptionKey {
+		t.Fatalf("older settings have %q", s.ExceptionKey)
+	}
+	for _, k := range []string{"", "Ctrl+Alt+E"} {
+		s.ExceptionKey = k
+		if err := st.Save(s); err != nil {
+			t.Fatal(err)
+		}
+		if got := st.Load().ExceptionKey; got != k {
+			t.Fatalf("saved %q, loaded %q", k, got)
+		}
+	}
+}
