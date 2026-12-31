@@ -770,8 +770,8 @@ func (f *flights) run(d *display, departing, arriving []catalog.Window, from map
 		if st == nil {
 			continue
 		}
-		casts, app := castsShadow(w.HWND), appShadow(w)
-		fl := flight{still: st.fly, hwnd: w.HWND, from: poseOf(w.Frame), shade: ownShade(casts, app, looksActive(w.HWND, fg, app), squareness(w.HWND)), casts: casts, app: app, border: float64(winapi.FrameBorder(w.HWND)), holdsShadow: true, fromOp: 1, toOp: 1}
+		casts, app, sq := castsShadow(w.HWND), appShadow(w), squareness(w.HWND)
+		fl := flight{still: st.fly, hwnd: w.HWND, from: poseOf(w.Frame), shade: ownShade(casts, app, looksActive(w.HWND, fg, app), sq), casts: casts, app: app, border: float64(winapi.FrameBorder(w.HWND)), square: sq, holdsShadow: true, fromOp: 1, toOp: 1}
 		if target, ok := to[w.HWND]; ok {
 			fl.to = target
 		} else if p, ok := to[front[w.App]]; ok {
@@ -962,10 +962,14 @@ func (f *flights) run(d *display, departing, arriving []catalog.Window, from map
 		if t.landing || !t.phase.leadsTo(tripLanded) {
 			return
 		}
-		var at []winapi.Rect
+		var at []veilHole
 		for i := range list {
-			if list[i].lands {
-				at = append(at, rectOf(list[i].to))
+			if fl := &list[i]; fl.lands {
+				border := fl.border
+				if !fl.casts {
+					border = 0
+				}
+				at = append(at, windowVeilHole(rectOf(fl.to), fl.square, border, l.scale))
 			}
 		}
 		if !t.veiled || len(at) == 0 {
@@ -973,27 +977,35 @@ func (f *flights) run(d *display, departing, arriving []catalog.Window, from map
 			return
 		}
 		t.landing = true
-		takeVeil(l.rect, at, l.scale, veilIn, func(v *veil) {
+		// Wait for the arrived (q=1) frame to reach DWM before capturing the
+		// screen around it, so the veil never snapshots the previous tilted frame.
+		after(veilShown, func() {
 			if l.trip != t || t.phase != tripArrived {
 				return
 			}
-			if v == nil {
-				touchDown()
-				return
-			}
-			l.veil = v
-			l.v.redraw()
-			after(veilShown, touchDown)
+			avoid, avoidRight := stripVeilAvoid(d, f.a.settings.Tilt, false)
+			takeVeil(l.rect, at, avoid, avoidRight, l.scale, veilIn, func(v *veil) {
+				if l.trip != t || t.phase != tripArrived {
+					return
+				}
+				if v == nil {
+					touchDown()
+					return
+				}
+				l.veil = v
+				l.v.redraw()
+				after(veilShown, touchDown)
+			})
 		})
 	}
 	// Under a window that moves, or beneath another, a picture of the screen
 	// would show what is no longer there.
 	t.veiled = below == 0 && hole == 0
 	l.list, l.trip, l.veil = list, t, nil
-	var leaves []winapi.Rect
+	var leaves []veilHole
 	for i := range list {
-		if list[i].holdsShadow {
-			leaves = append(leaves, rectOf(list[i].from))
+		if fl := &list[i]; fl.holdsShadow {
+			leaves = append(leaves, windowVeilHole(rectOf(fl.from), fl.square, 0, l.scale))
 		}
 	}
 	switch {

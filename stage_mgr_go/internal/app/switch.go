@@ -150,6 +150,10 @@ func (a *App) start(r *switchRequest) {
 	// the windows in the air have theirs; the rest make do with what they
 	// have rather than hold the flights still, unless they have no still.
 	// Those put away since are unpacked meanwhile.
+	// A wallpaper clear with click-desktop-again restore enabled skips card
+	// hover (media.preview), so capture departing windows at full resolution
+	// while they are still on stage to keep the restore flight sharp.
+	full := r.desktopClear && a.settings.ClickDesktopRestores
 	var hs []winapi.HWND
 	wake := hwndsOf(arriving)
 	for _, w := range departing {
@@ -157,7 +161,7 @@ func (a *App) start(r *switchRequest) {
 			wake = append(wake, w.HWND)
 			continue
 		}
-		if st := a.media.still(w.HWND); st == nil || len(air) == 0 && time.Since(st.at) > 2*time.Second {
+		if st := a.media.still(w.HWND); st == nil || (full && !st.full) || len(air) == 0 && time.Since(st.at) > 2*time.Second {
 			hs = append(hs, w.HWND)
 		} else {
 			wake = append(wake, w.HWND)
@@ -174,7 +178,7 @@ func (a *App) start(r *switchRequest) {
 	sw.report("switch: starting")
 	// Each leaving window gets a fresh still to fly into its card with.
 	t0 := time.Now()
-	a.media.prepare(hs, wake, false, 150*time.Millisecond, func() {
+	a.media.prepare(hs, wake, full, 150*time.Millisecond, func() {
 		debugf("switch: captured %d in %v", len(hs), time.Since(t0))
 		if !a.live(d) {
 			// The display went, or Stage Manager is quitting, while the

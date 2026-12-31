@@ -688,7 +688,12 @@ func (a *App) onForeground(h winapi.HWND) {
 	// the app stays, and some apps flash when asked to draw themselves, as
 	// JetBrains IDEs do on every Find Usages popup. Should the app go after
 	// all, the switch takes the still.
-	if prev := a.fg.prev; prev != 0 && prev != h && a.isListed(prev) && !a.park.IsParked(prev) && !sameProcess(prev, h) {
+	// If this foreground change is a wallpaper click that will immediately
+	// clear the stage with desktop-restore enabled, let clearDesktop's switch
+	// capture the departing windows at full resolution before parking them
+	// rather than downgrading prev to a low-resolution still here.
+	desktopRestoreClear := catalog.IsDesktop(h) && a.settings.ClickDesktopRestores && a.desktopClick() != nil
+	if prev := a.fg.prev; prev != 0 && prev != h && !desktopRestoreClear && a.isListed(prev) && !a.park.IsParked(prev) && !sameProcess(prev, h) {
 		if s := a.media.still(prev); s == nil || time.Since(s.at) > 1500*time.Millisecond {
 			a.media.capture([]winapi.HWND{prev}, false, time.Second, a.redraw)
 		}

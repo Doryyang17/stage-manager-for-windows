@@ -1,6 +1,8 @@
 package app
 
 import (
+	"image"
+	"math"
 	"slices"
 	"sync"
 	"time"
@@ -89,9 +91,157 @@ func veilBands(area winapi.Rect, rects []winapi.Rect, scale float64) []winapi.Re
 	return out
 }
 
-// takeVeil takes a veil around windows at rects off the screen, and hands it
-// to fn on the main thread, nil if it cannot be had.
-func takeVeil(area winapi.Rect, rects []winapi.Rect, scale float64, span time.Duration, fn func(*veil)) {
+// veilHole is a window cut out of a veil so the veil keeps only the shadow
+// and corner exterior around it, never opaque interior pixels of the window
+// itself. On landing, border keeps the thin DWM frame line in the veil while
+// the real window comes home under it; on leaving, border is zero so nothing
+// of the departing window remains behind as it shrinks away.
+type veilHole struct {
+	rect   winapi.Rect
+	radius float64 // corner radius in pixels
+	border int32   // frame line pixels to keep around the hole
+}
+
+// windowVeilHole builds the veil cutout for a window at r on a display of scale.
+func windowVeilHole(r winapi.Rect, square float32, border float64, scale float64) veilHole {
+	rad := float64(stillRadius(float32(float64(r.H())/scale))*(1-square)) * scale
+	return veilHole{
+		rect:   r,
+		radius: rad,
+		border: max(int32(math.Round(border)), 0),
+	}
+}
+
+func rectIntersect(a, b winapi.Rect) winapi.Rect {
+	return winapi.Rect{
+		Left:   max(a.Left, b.Left),
+		Top:    max(a.Top, b.Top),
+		Right:  min(a.Right, b.Right),
+		Bottom: min(a.Bottom, b.Bottom),
+	}
+}
+
+// stripVeilAvoid returns the screen band occupied by display d's strip cards
+// so a veil drawn on the topmost flight layer never freezes or slices live
+// sliding cards underneath it, and whether the strip sits on the right edge.
+func stripVeilAvoid(d *display, tilt int, willShow bool) (winapi.Rect, bool) {
+	if d == nil || d.strip == nil {
+		return winapi.Rect{}, false
+	}
+	s := d.strip
+	if (!s.visible && !willShow) || s.rect.Empty() || s.scale <= 0 {
+		return winapi.Rect{}, false
+	}
+	w := float32(float64(s.rect.W()) / s.scale)
+	pw := max(w-stripPadLeft-stripPadRight, 40)
+	ph := min(pw*0.66, maxCardHeight)
+	rest, _ := cardTilts(tilt)
+	rx, _ := turnedCard(pw, ph, rest, cardPerspective)
+	// Keep clear of resting, lifted and sliding cards plus their drop shadow,
+	// while leaving the gap beside an adjacent stage window veiled.
+	reach := min(int32(math.Ceil(float64(stripPadLeft+rx*cardHoverLift+8)*s.scale)), s.rect.W())
+	if s.placed {
+		return winapi.Rect{Left: s.rect.Right - reach, Top: s.rect.Top, Right: s.rect.Right, Bottom: s.rect.Bottom}, true
+	}
+	return winapi.Rect{Left: s.rect.Left, Top: s.rect.Top, Right: s.rect.Left + reach, Bottom: s.rect.Bottom}, false
+}
+
+// punchVeil clears pixels inside every window cutout of holes and clears (with
+// a short inner feather) pixels overlapping avoid, returning whether any
+// non-transparent pixel remains in img.
+func punchVeil(img *image.RGBA, band winapi.Rect, holes []veilHole, avoid winapi.Rect, avoidRight bool, scale float64) bool {
+	for _, h := range holes {
+		hole := h.rect.Inset(h.border)
+		if hole.Empty() {
+			continue
+		}
+		inter := rectIntersect(band, hole)
+		if inter.Empty() {
+			continue
+		}
+		rad := max(h.radius-float64(h.border), 0)
+		cutRad := rad
+		if h.border == 0 && rad > 0 {
+			// Clear the half-pixel anti-aliased fringe along a departing
+			// window's rounded corners so no bright dots linger behind.
+			cutRad += 0.5
+		}
+		cutSq := cutRad * cutRad
+		for py := inter.Top; py < inter.Bottom; py++ {
+			row := int(py-band.Top) * img.Stride
+			cy := float64(py) + 0.5
+			var ky float64
+			if rad > 0 {
+				if top := float64(hole.Top) + rad; cy < top {
+					ky = top - cy
+				} else if bot := float64(hole.Bottom) - rad; cy > bot {
+					ky = cy - bot
+				}
+			}
+			for px := inter.Left; px < inter.Right; px++ {
+				if rad > 0 && ky > 0 {
+					cx := float64(px) + 0.5
+					var kx float64
+					if left := float64(hole.Left) + rad; cx < left {
+						kx = left - cx
+					} else if right := float64(hole.Right) - rad; cx > right {
+						kx = cx - right
+					}
+					if kx > 0 && kx*kx+ky*ky > cutSq {
+						continue
+					}
+				}
+				o := row + int(px-band.Left)*4
+				img.Pix[o], img.Pix[o+1], img.Pix[o+2], img.Pix[o+3] = 0, 0, 0, 0
+			}
+		}
+	}
+	if !avoid.Empty() {
+		feather := max(int32(math.Round(8*scale)), 1)
+		zone := avoid
+		if avoidRight {
+			zone.Left -= feather
+		} else {
+			zone.Right += feather
+		}
+		inter := rectIntersect(band, zone)
+		for py := inter.Top; py < inter.Bottom; py++ {
+			row := int(py-band.Top) * img.Stride
+			for px := inter.Left; px < inter.Right; px++ {
+				o := row + int(px-band.Left)*4
+				if (!avoidRight && px < avoid.Right) || (avoidRight && px >= avoid.Left) {
+					img.Pix[o], img.Pix[o+1], img.Pix[o+2], img.Pix[o+3] = 0, 0, 0, 0
+					continue
+				}
+				var k float64
+				if avoidRight {
+					k = float64(avoid.Left-px) / float64(feather+1)
+				} else {
+					k = float64(px-avoid.Right+1) / float64(feather+1)
+				}
+				img.Pix[o] = uint8(math.Round(float64(img.Pix[o]) * k))
+				img.Pix[o+1] = uint8(math.Round(float64(img.Pix[o+1]) * k))
+				img.Pix[o+2] = uint8(math.Round(float64(img.Pix[o+2]) * k))
+				img.Pix[o+3] = uint8(math.Round(float64(img.Pix[o+3]) * k))
+			}
+		}
+	}
+	for i := 3; i < len(img.Pix); i += 4 {
+		if img.Pix[i] != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// takeVeil takes a veil around windows described by holes off the screen,
+// punches out each window interior and the live strip column avoid, and hands
+// the result to fn on the main thread, nil if it cannot be had or is empty.
+func takeVeil(area winapi.Rect, holes []veilHole, avoid winapi.Rect, avoidRight bool, scale float64, span time.Duration, fn func(*veil)) {
+	rects := make([]winapi.Rect, len(holes))
+	for i, h := range holes {
+		rects[i] = h.rect
+	}
 	bands := veilBands(area, rects, scale)
 	px := 0
 	for _, b := range bands {
@@ -102,36 +252,53 @@ func takeVeil(area winapi.Rect, rects []winapi.Rect, scale float64, span time.Du
 		return
 	}
 	t0 := time.Now()
-	v := &veil{span: span, bands: make([]veilBand, len(bands))}
+	got := make([]veilBand, len(bands))
+	failed := make([]bool, len(bands))
 	go func() {
 		var wg sync.WaitGroup
 		for i, b := range bands {
 			wg.Go(func() {
-				if img := winapi.CaptureScreen(b); img != nil {
-					v.bands[i] = veilBand{b, ui.NewBitmap(img)}
+				img := winapi.CaptureScreen(b)
+				if img == nil {
+					failed[i] = true
+					return
 				}
+				if !punchVeil(img, b, holes, avoid, avoidRight, scale) {
+					return
+				}
+				got[i] = veilBand{b, ui.NewBitmap(img)}
 			})
 		}
 		wg.Wait()
 		mygo.RunOnMain(timed(func() {
-			for _, b := range v.bands {
-				if b.bmp == nil {
+			var kept []veilBand
+			for i, b := range got {
+				if failed[i] {
 					fn(nil)
 					return
 				}
+				if b.bmp != nil {
+					kept = append(kept, b)
+				}
+			}
+			if len(kept) == 0 {
+				fn(nil)
+				return
 			}
 			debugf("veil: %.1f MP taken in %v", float64(px)/1e6, time.Since(t0).Round(100*time.Microsecond))
-			fn(v)
+			fn(&veil{span: span, bands: kept})
 		}))
 	}()
 }
 
 // early is a veil taken for a switch before its flights are ready to go.
 type early struct {
-	rects []winapi.Rect
-	v     *veil
-	done  bool
-	fn    func(*veil) // who waits for it, once someone does
+	holes      []veilHole
+	avoid      winapi.Rect
+	avoidRight bool
+	v          *veil
+	done       bool
+	fn         func(*veil) // who waits for it, once someone does
 }
 
 // foresee takes the veil the windows ws are to leave display d under now,
@@ -141,12 +308,14 @@ func (f *flights) foresee(d *display, ws []catalog.Window) {
 	if len(ws) == 0 {
 		return
 	}
-	e := &early{}
+	scale := d.mon.Scale()
+	avoid, avoidRight := stripVeilAvoid(d, f.a.settings.Tilt, true)
+	e := &early{avoid: avoid, avoidRight: avoidRight}
 	for _, w := range ws {
-		e.rects = append(e.rects, w.Frame)
+		e.holes = append(e.holes, windowVeilHole(w.Frame, squareness(w.HWND), 0, scale))
 	}
 	f.early[d.mon.Device] = e
-	takeVeil(d.mon.Monitor, e.rects, d.mon.Scale(), veilOut, func(v *veil) {
+	takeVeil(d.mon.Monitor, e.holes, avoid, avoidRight, scale, veilOut, func(v *veil) {
 		e.v, e.done = v, true
 		if e.fn != nil {
 			e.fn(v)
@@ -154,18 +323,19 @@ func (f *flights) foresee(d *display, ws []catalog.Window) {
 	})
 }
 
-// leavingVeil hands fn the veil for the windows at rects to leave display d
-// under: the one foreseen, if it was taken for them, else a new one.
-func (f *flights) leavingVeil(d *display, rects []winapi.Rect, fn func(*veil)) {
+// leavingVeil hands fn the veil for the windows described by holes to leave
+// display d under: the one foreseen, if it was taken for them, else a new one.
+func (f *flights) leavingVeil(d *display, holes []veilHole, fn func(*veil)) {
 	e := f.early[d.mon.Device]
 	delete(f.early, d.mon.Device)
-	same := e != nil && len(e.rects) == len(rects)
-	for _, r := range rects {
-		same = same && slices.Contains(e.rects, r)
+	avoid, avoidRight := stripVeilAvoid(d, f.a.settings.Tilt, true)
+	same := e != nil && len(e.holes) == len(holes) && e.avoid == avoid && e.avoidRight == avoidRight
+	for _, h := range holes {
+		same = same && slices.Contains(e.holes, h)
 	}
 	switch {
 	case !same:
-		takeVeil(d.mon.Monitor, rects, d.mon.Scale(), veilOut, fn)
+		takeVeil(d.mon.Monitor, holes, avoid, avoidRight, d.mon.Scale(), veilOut, fn)
 	case e.done:
 		fn(e.v)
 	default:
